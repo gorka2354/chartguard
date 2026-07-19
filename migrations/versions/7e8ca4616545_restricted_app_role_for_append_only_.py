@@ -10,6 +10,7 @@ Revises: fe411850522b
 Create Date: 2026-07-19 15:18:48.116975
 """
 
+import os
 from collections.abc import Sequence
 
 from alembic import op
@@ -20,20 +21,24 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 APP_ROLE = "chartguard_app"
-# Пароль демонстрационный и лежит в репозитории осознанно: стенд поднимается
-# одной командой. В рабочей системе роль заводится отдельно от миграций.
-APP_PASSWORD = "chartguard_app"
+# Значение по умолчанию — для локального стенда, который должен подниматься
+# одной командой. В развёрнутой установке пароль приходит из окружения.
+APP_PASSWORD = os.environ.get("APP_DB_PASSWORD", "chartguard_app")
 
 WRITABLE_TABLES = ("users", "patients", "charts", "attachments")
 
 
 def upgrade() -> None:
+    # Пароль задаётся и при создании, и при повторном применении: иначе
+    # развёрнутая установка с другим паролем не смогла бы подключиться.
     op.execute(
         f"""
         DO $$
         BEGIN
             IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{APP_ROLE}') THEN
                 CREATE ROLE {APP_ROLE} LOGIN PASSWORD '{APP_PASSWORD}';
+            ELSE
+                ALTER ROLE {APP_ROLE} WITH LOGIN PASSWORD '{APP_PASSWORD}';
             END IF;
         END
         $$;

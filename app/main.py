@@ -1,9 +1,11 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.deps import get_storage
 from app.api.routes import attachments, audit, auth, demo, patients
@@ -77,3 +79,12 @@ app.include_router(demo.router)
 @app.get("/health", tags=["service"])
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# Собранный фронт раздаётся тем же приложением: одна ссылка, один процесс,
+# никакого CORS в продакшене. Монтируется последним, чтобы не перехватывать
+# маршруты API. Каталога может не быть при локальной разработке — тогда
+# фронт поднимается отдельно через Vite.
+_frontend = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if _frontend.is_dir():
+    app.mount("/", StaticFiles(directory=_frontend, html=True), name="frontend")

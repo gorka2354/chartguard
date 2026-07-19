@@ -33,8 +33,10 @@ export class AccessDenied extends Error {
   }
 }
 
-// 8010, а не привычные 8000: тот порт часто занят другими локальными сервисами.
-const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8010'
+// В продакшене фронт раздаётся тем же приложением, что и API, поэтому база
+// пустая и запросы идут относительными путями. Для локальной разработки
+// адрес задаётся в frontend/.env (см. .env.example).
+const BASE = import.meta.env.VITE_API_URL ?? ''
 
 let token: string | null = null
 

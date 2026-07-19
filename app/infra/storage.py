@@ -10,6 +10,7 @@ boto3 синхронный. Подписание ссылки — чистая �
 """
 
 import asyncio
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import boto3
@@ -18,19 +19,40 @@ from botocore.exceptions import ClientError
 
 from app.config import get_settings
 
+if TYPE_CHECKING:
+    # Типы boto3 нужны только проверяльщику: в рантайме методы клиента
+    # создаются динамически, а сам пакет со стабами — dev-зависимость.
+    from types_boto3_s3.client import S3Client
+
 
 class FileStorage:
     def __init__(self) -> None:
         settings = get_settings()
         self._bucket = settings.s3_bucket
         self._ttl = settings.s3_presign_ttl_seconds
-        self._client = boto3.client(
-            "s3",
-            endpoint_url=settings.s3_endpoint,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-            config=Config(signature_version="s3v4"),
-            region_name="us-east-1",
+        self._public_endpoint = settings.s3_public_endpoint or settings.s3_endpoint
+
+        def make_client(endpoint: str) -> "S3Client":
+            # boto3.client() возвращает клиента, собранного динамически,
+            # поэтому конкретный тип указывается здесь явно.
+            client: S3Client = boto3.client(
+                "s3",
+                endpoint_url=endpoint,
+                aws_access_key_id=settings.s3_access_key,
+                aws_secret_access_key=settings.s3_secret_key,
+                config=Config(signature_version="s3v4"),
+                region_name="us-east-1",
+            )
+            return client
+
+        # Рабочий клиент — для операций внутри сети.
+        self._client = make_client(settings.s3_endpoint)
+        # Подписывающий клиент — только чтобы сформировать ссылку с публичным
+        # хостом. Запросов не делает: подпись считается локально.
+        self._signer = (
+            self._client
+            if self._public_endpoint == settings.s3_endpoint
+            else make_client(self._public_endpoint)
         )
 
     @property
@@ -63,7 +85,7 @@ class FileStorage:
 
         Подпись считается локально, обращения к хранилищу здесь нет.
         """
-        url: str = self._client.generate_presigned_url(
+        url: str = self._signer.generate_presigned_url(
             "get_object",
             Params={
                 "Bucket": self._bucket,
@@ -79,5 +101,4 @@ class FileStorage:
 
         Нужен только демонстрации: этот адрес должен отвечать отказом.
         """
-        settings = get_settings()
-        return f"{settings.s3_endpoint}/{self._bucket}/{key}"
+        return f"{self._public_endpoint}/{self._bucket}/{key}"

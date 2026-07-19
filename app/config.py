@@ -23,7 +23,14 @@ class Settings(BaseSettings):
     jwt_secret: str = "demo-only-not-a-real-secret-0000"
     jwt_ttl_minutes: int = 60
 
+    # Адрес, по которому приложение ходит в хранилище (внутри сети Docker).
     s3_endpoint: str = "http://localhost:9100"
+
+    # Адрес, который попадает в подписанную ссылку. Отличается от внутреннего,
+    # когда хранилище доступно клиенту под другим именем: подпись SigV4
+    # включает хост, поэтому ссылка на «minio:9000» не откроется в браузере.
+    # Пусто — значит совпадает с внутренним.
+    s3_public_endpoint: str = ""
     s3_access_key: str = "chartguard"
     s3_secret_key: str = "chartguard-secret"
     s3_bucket: str = "chartguard-attachments"
