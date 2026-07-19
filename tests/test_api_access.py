@@ -118,6 +118,29 @@ class TestOperationScope:
         # Время создания ставит база, а не клиент.
         assert response.json()["created_at"]
 
+    async def test_created_chart_survives_the_request(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        """Запись должна остаться в базе после завершения запроса.
+
+        Регрессия: сессия делала flush без commit, поэтому ответ выглядел
+        успешным, а данные исчезали вместе с транзакцией.
+        """
+        headers = await auth_headers(Role.DOCTOR)
+        title = "Проверка сохранности"
+
+        created = await client.post(
+            f"/patients/{IVANOV_PATIENT}/charts",
+            json={"title": title, "body": "Запись должна пережить запрос."},
+            headers=headers,
+        )
+        assert created.status_code == 201
+
+        listed = await client.get(f"/patients/{IVANOV_PATIENT}/charts", headers=headers)
+        assert title in {chart["title"] for chart in listed.json()}
+
 
 class TestFieldScope:
     """Ограничение по полю — маскирование выполняется на сервере."""

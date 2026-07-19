@@ -10,14 +10,22 @@ from collections.abc import AsyncIterator
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.api.deps import get_storage
 from app.domain.enums import Role
 from app.main import app
 from scripts.seed import seed
 
 
 @pytest.fixture(scope="session", autouse=True)
-async def seeded_database() -> None:
+async def prepared_environment() -> None:
+    """База и хранилище приводятся в исходное состояние перед прогоном.
+
+    Бакет создаётся здесь, а не через lifespan приложения: под ASGITransport
+    события старта не выполняются, а тестам хранилище нужно так же, как рабочему
+    процессу.
+    """
     await seed()
+    get_storage().ensure_bucket()
 
 
 @pytest.fixture

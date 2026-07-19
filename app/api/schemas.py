@@ -56,6 +56,25 @@ class ChartCreateRequest(BaseModel):
     body: str = Field(min_length=1)
 
 
+class AttachmentResponse(BaseModel):
+    id: UUID
+    chart_id: UUID
+    uploaded_by: UUID
+    filename: str
+    content_type: str
+    size_bytes: int
+    created_at: datetime
+
+
+class DownloadLinkResponse(BaseModel):
+    url: str = Field(description="Подписанная ссылка с ограниченным сроком жизни")
+    expires_in_seconds: int
+    direct_url: str = Field(
+        description="Прямой адрес объекта в хранилище. Должен отвечать отказом — "
+        "показывается на стенде, чтобы это можно было проверить."
+    )
+
+
 class AccessDeniedResponse(BaseModel):
     """Тело ответа 403. Причина показывается пользователю и пишется в журнал."""
 

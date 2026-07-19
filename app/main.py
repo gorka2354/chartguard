@@ -1,9 +1,22 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, patients
+from app.api.deps import get_storage
+from app.api.routes import attachments, auth, patients
 from app.services.exceptions import AccessDenied, NotFound
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Бакет создаётся при старте: стенд должен подниматься одной командой,
+    # без ручной подготовки хранилища.
+    get_storage().ensure_bucket()
+    yield
+
 
 app = FastAPI(
     title="ChartGuard",
@@ -11,7 +24,8 @@ app = FastAPI(
         "Демонстрационный стенд контроля доступа. "
         "Все данные синтетические, любые совпадения случайны."
     ),
-    version="0.2.0",
+    version="0.3.0",
+    lifespan=lifespan,
 )
 
 # Стенд открыт для локального фронта на Vite.
@@ -47,6 +61,7 @@ async def handle_not_found(_: Request, exc: NotFound) -> JSONResponse:
 
 app.include_router(auth.router)
 app.include_router(patients.router)
+app.include_router(attachments.router)
 
 
 @app.get("/health", tags=["service"])

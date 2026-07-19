@@ -12,6 +12,16 @@ session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=Asyn
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    """Зависимость FastAPI: одна транзакция на запрос."""
+    """Зависимость FastAPI: одна транзакция на запрос.
+
+    Запрос, дошедший до конца без исключения, фиксируется; любая ошибка,
+    включая отказ по правам, откатывает транзакцию целиком. Без явного
+    commit изменения жили бы только внутри запроса и молча пропадали.
+    """
     async with session_factory() as session:
-        yield session
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
