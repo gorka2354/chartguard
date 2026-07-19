@@ -11,6 +11,7 @@ from app.repositories.attachments import AttachmentRepository
 from app.repositories.audit import AuditRepository
 from app.repositories.patients import PatientRepository
 from app.repositories.users import UserRepository
+from app.services.access import AccessGuard
 from app.services.attachments import AttachmentService
 from app.services.audit import AuditLogger, AuditService
 from app.services.auth import read_token
@@ -53,8 +54,15 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+def get_guard() -> AccessGuard:
+    return AccessGuard(AuditLogger())
+
+
+AccessGuardDep = Annotated[AccessGuard, Depends(get_guard)]
+
+
 def get_patient_service(session: SessionDep) -> PatientService:
-    return PatientService(PatientRepository(session), AuditLogger())
+    return PatientService(PatientRepository(session), get_guard())
 
 
 PatientServiceDep = Annotated[PatientService, Depends(get_patient_service)]
@@ -62,7 +70,7 @@ PatientServiceDep = Annotated[PatientService, Depends(get_patient_service)]
 
 def get_attachment_service(session: SessionDep) -> AttachmentService:
     return AttachmentService(
-        AttachmentRepository(session), PatientRepository(session), get_storage(), AuditLogger()
+        AttachmentRepository(session), PatientRepository(session), get_storage(), get_guard()
     )
 
 
@@ -70,7 +78,7 @@ AttachmentServiceDep = Annotated[AttachmentService, Depends(get_attachment_servi
 
 
 def get_audit_service(session: SessionDep) -> AuditService:
-    return AuditService(AuditRepository(session))
+    return AuditService(AuditRepository(session), get_guard())
 
 
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]

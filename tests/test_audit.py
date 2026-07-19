@@ -93,6 +93,46 @@ class TestReadAccess:
         response = await client.get("/audit", headers=await auth_headers(Role.ADMIN))
         assert response.status_code == 200
 
+    async def test_denied_journal_read_is_itself_audited(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        """Попытка постороннего заглянуть в журнал сама попадает в журнал.
+
+        Регрессия: чтение журнала проверялось через decide() напрямую, минуя
+        логгер, поэтому именно этот отказ — ровно тот, ради которого журнал
+        и нужен — не оставлял следа.
+        """
+        await client.get("/audit", headers=await auth_headers(Role.NURSE))
+
+        journal = await client.get(
+            "/audit",
+            params={"outcome": "denied", "limit": "200"},
+            headers=await auth_headers(Role.ADMIN),
+        )
+        denied_reads = [
+            item
+            for item in journal.json()
+            if item["action"] == "audit.read" and item["actor_role"] == "nurse"
+        ]
+        assert denied_reads, "отказ на чтение журнала не записан"
+
+    async def test_allowed_journal_read_is_audited(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        await client.get("/audit", headers=await auth_headers(Role.ADMIN))
+
+        journal = await client.get(
+            "/audit",
+            params={"outcome": "allowed", "limit": "200"},
+            headers=await auth_headers(Role.ADMIN),
+        )
+        admin_reads = [item for item in journal.json() if item["action"] == "audit.read"]
+        assert admin_reads, "чтение журнала админом не записано"
+
 
 class TestImmutability:
     """Неизменяемость обеспечена базой, а не кодом."""

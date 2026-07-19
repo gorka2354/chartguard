@@ -13,13 +13,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from app.domain.entities import Attachment, Patient, User
-from app.domain.enums import Action, Outcome
+from app.domain.enums import Action
 from app.infra.storage import FileStorage
 from app.repositories.attachments import AttachmentRepository
 from app.repositories.patients import PatientRepository
-from app.services.audit import AuditLogger, object_type_for
-from app.services.exceptions import AccessDenied, NotFound
-from app.services.policies import decide
+from app.services.access import AccessGuard
+from app.services.exceptions import NotFound
 
 # Ограничение размера — защита от переполнения диска стенда.
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -40,16 +39,16 @@ class AttachmentService:
         attachments: AttachmentRepository,
         patients: PatientRepository,
         storage: FileStorage,
-        audit: AuditLogger,
+        guard: AccessGuard,
     ) -> None:
         self._attachments = attachments
         self._patients = patients
         self._storage = storage
-        self._audit = audit
+        self._guard = guard
 
     async def list_for_chart(self, user: User, chart_id: UUID) -> list[Attachment]:
         patient = await self._patient_of_chart(chart_id)
-        await self._require(user, Action.CHART_READ, patient, object_id=chart_id)
+        await self._guard.require(user, Action.CHART_READ, patient=patient, object_id=chart_id)
         return await self._attachments.list_for_chart(chart_id)
 
     async def upload(
@@ -61,7 +60,9 @@ class AttachmentService:
         data: bytes,
     ) -> Attachment:
         patient = await self._patient_of_chart(chart_id)
-        await self._require(user, Action.ATTACHMENT_UPLOAD, patient, object_id=chart_id)
+        await self._guard.require(
+            user, Action.ATTACHMENT_UPLOAD, patient=patient, object_id=chart_id
+        )
 
         if len(data) > MAX_FILE_SIZE:
             raise ValueError(f"файл больше {MAX_FILE_SIZE // 1024 // 1024} МБ")
@@ -86,7 +87,9 @@ class AttachmentService:
         patient = await self._patient_of_chart(attachment.chart_id)
         # Права проверяются здесь, при каждой выдаче ссылки — и каждая
         # выдача попадает в журнал под id самого вложения.
-        await self._require(user, Action.ATTACHMENT_DOWNLOAD, patient, object_id=attachment_id)
+        await self._guard.require(
+            user, Action.ATTACHMENT_DOWNLOAD, patient=patient, object_id=attachment_id
+        )
 
         return DownloadLink(
             url=self._storage.presigned_url(attachment.storage_key, attachment.filename),
@@ -102,21 +105,3 @@ class AttachmentService:
         if patient is None:
             raise NotFound("пациент")
         return patient
-
-    async def _require(self, user: User, action: Action, patient: Patient, object_id: UUID) -> None:
-        """Проверка права и запись результата в журнал.
-
-        В журнал идёт идентификатор конкретного объекта (записи или вложения),
-        а не пациента: расследовать инцидент нужно по тому, к чему обращались.
-        """
-        decision = decide(user, action, patient)
-        await self._audit.record(
-            actor=user,
-            action=action,
-            object_type=object_type_for(action),
-            object_id=object_id,
-            outcome=Outcome.ALLOWED if decision.allowed else Outcome.DENIED,
-            reason=decision.reason,
-        )
-        if not decision.allowed:
-            raise AccessDenied(decision.reason or "доступ запрещён")

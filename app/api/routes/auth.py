@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.deps import CurrentUser, SessionDep
 from app.api.schemas import DemoLoginRequest, LoginRequest, TokenResponse, UserResponse
 from app.domain.enums import Role
-from app.infra.security import verify_password
+from app.infra.security import DUMMY_HASH, verify_password
 from app.repositories.users import UserRepository
 from app.services.auth import issue_token
 
@@ -24,12 +24,12 @@ async def login(payload: LoginRequest, session: SessionDep) -> TokenResponse:
     password_hash = await repository.get_password_hash(payload.email)
     user = await repository.get_by_email(payload.email)
 
-    # Проверяем пароль даже когда пользователя нет — иначе время ответа
-    # выдаёт, какие адреса зарегистрированы.
-    known_hash = password_hash or "$argon2id$v=19$m=65536,t=3,p=4$" + "0" * 22
-    password_ok = verify_password(payload.password, known_hash) if password_hash else False
+    # verify_password вызывается ВСЕГДА, даже когда адреса нет: при отсутствии
+    # хеша сравниваем с фиктивным. Иначе argon2 отрабатывал бы только для
+    # существующих адресов, и время ответа выдавало бы, кто зарегистрирован.
+    password_ok = verify_password(payload.password, password_hash or DUMMY_HASH)
 
-    if user is None or not password_ok:
+    if user is None or password_hash is None or not password_ok:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "неверный адрес или пароль")
 
     return TokenResponse(access_token=issue_token(user.id))
