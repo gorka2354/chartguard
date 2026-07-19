@@ -134,6 +134,99 @@ class TestReadAccess:
         assert admin_reads, "чтение журнала админом не записано"
 
 
+class TestFilters:
+    """Фильтры журнала должны действительно фильтровать.
+
+    Регрессия: любой из фильтров можно было убрать, и тесты оставались
+    зелёными — они опирались на сортировку по времени, а не на фильтр.
+    Здесь для одного объекта порождаются и разрешение, и отказ, и проверяется,
+    что фильтр возвращает только запрошенное, а лишнего в выборке нет.
+    """
+
+    async def test_filter_by_outcome_excludes_others(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        admin = await auth_headers(Role.ADMIN)
+        # allowed: врач читает своего; denied: врач лезет к чужому.
+        await client.get(f"/patients/{IVANOV_PATIENT}", headers=await auth_headers(Role.DOCTOR))
+        await client.get(f"/patients/{PETROV_PATIENT}", headers=await auth_headers(Role.DOCTOR))
+
+        denied = await client.get(
+            "/audit", params={"outcome": "denied", "limit": "200"}, headers=admin
+        )
+        assert denied.json(), "нет ни одного denied — фильтр вернул пусто"
+        assert all(item["outcome"] == "denied" for item in denied.json()), (
+            "в выборку denied попали allowed-события"
+        )
+
+    async def test_filter_by_object_id_excludes_others(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        admin = await auth_headers(Role.ADMIN)
+        await client.get(f"/patients/{IVANOV_PATIENT}", headers=await auth_headers(Role.DOCTOR))
+        await client.get(f"/patients/{PETROV_PATIENT}", headers=await auth_headers(Role.DOCTOR))
+
+        response = await client.get(
+            "/audit", params={"object_id": str(IVANOV_PATIENT), "limit": "200"}, headers=admin
+        )
+        assert response.json(), "фильтр по object_id вернул пусто"
+        assert all(item["object_id"] == str(IVANOV_PATIENT) for item in response.json()), (
+            "в выборку по object_id попали чужие объекты"
+        )
+
+    async def test_filter_by_actor_id_excludes_others(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        admin = await auth_headers(Role.ADMIN)
+        # Узнаём id медсестры через её же учётку.
+        nurse_headers = await auth_headers(Role.NURSE)
+        me = await client.get("/auth/me", headers=nurse_headers)
+        nurse_id = me.json()["id"]
+
+        await client.get(f"/patients/{IVANOV_PATIENT}", headers=nurse_headers)
+        await client.get(f"/patients/{IVANOV_PATIENT}", headers=await auth_headers(Role.DOCTOR))
+
+        response = await client.get(
+            "/audit", params={"actor_id": nurse_id, "limit": "200"}, headers=admin
+        )
+        assert response.json(), "фильтр по actor_id вернул пусто"
+        assert all(item["actor_id"] == nurse_id for item in response.json()), (
+            "в выборку по actor_id попали чужие акторы"
+        )
+
+
+class TestClientIp:
+    async def test_client_ip_is_recorded(self, auth_headers) -> None:  # type: ignore[no-untyped-def]
+        """В журнал пишется адрес клиента, а не None.
+
+        Регрессия: middleware, кладущий адрес в контекст, не был покрыт —
+        client_ip можно было не писать вовсе. Здесь адрес задаётся явно
+        в транспорте и проверяется, что именно он попал в запись.
+        """
+        from httpx import ASGITransport
+        from httpx import AsyncClient as HttpxClient
+
+        from app.main import app
+
+        transport = ASGITransport(app=app, client=("198.51.100.23", 40000))
+        async with HttpxClient(transport=transport, base_url="http://test") as ip_client:
+            admin = (await ip_client.post("/auth/demo-login", json={"role": "admin"})).json()[
+                "access_token"
+            ]
+            headers = {"Authorization": f"Bearer {admin}"}
+            await ip_client.get("/patients", headers=headers)
+
+            journal = await ip_client.get("/audit", params={"limit": "10"}, headers=headers)
+            ips = {item["client_ip"] for item in journal.json()}
+        assert "198.51.100.23" in ips, "заданный адрес клиента не записан в журнал"
+
+
 class TestImmutability:
     """Неизменяемость обеспечена базой, а не кодом."""
 

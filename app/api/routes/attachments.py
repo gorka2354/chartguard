@@ -47,7 +47,7 @@ async def upload_attachment(
             data=await file.read(),
         )
     except ValueError as error:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(error)) from error
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, str(error)) from error
     return _to_response(attachment)
 
 

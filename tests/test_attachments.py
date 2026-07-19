@@ -108,19 +108,55 @@ class TestDownloadLink:
         assert attempt.status_code == 403
         assert FILE[1] not in attempt.content
 
-    async def test_other_doctor_cannot_get_link(
+    async def test_owning_patient_can_get_link(
         self,
         client: AsyncClient,
         auth_headers,  # type: ignore[no-untyped-def]
         attachment_id: str,
     ) -> None:
-        # Иванов загрузил файл; проверяем, что его не выдаст роль пациента,
-        # у которого нет прав на эту карту.
+        # Пациент из сида закреплён именно за картой Иванова, поэтому ссылку
+        # на её вложение он получить может.
         response = await client.get(
             f"/attachments/{attachment_id}/link", headers=await auth_headers(Role.PATIENT)
         )
-        # Пациент из сида закреплён именно за этой картой, поэтому доступ есть.
         assert response.status_code == 200
+
+    async def test_other_doctor_denied_download_link(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+        login_headers,  # type: ignore[no-untyped-def]
+        attachment_id: str,
+    ) -> None:
+        """Врач не получает ссылку на вложение чужого пациента.
+
+        Регрессия: выдача ссылки не была покрыта негативным тестом —
+        можно было убрать проверку прав из issue_download_link, и ни один
+        тест бы не упал. Файл загружен в карту пациента Иванова; ссылку
+        запрашивает Петров, у которого нет прав на эту карту.
+        """
+        petrov = await login_headers("petrov@chartguard.demo")
+        response = await client.get(f"/attachments/{attachment_id}/link", headers=petrov)
+        assert response.status_code == 403
+        assert response.json()["reason"] == "пациент закреплён за другим врачом"
+
+    async def test_denied_download_link_is_audited(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+        login_headers,  # type: ignore[no-untyped-def]
+        attachment_id: str,
+    ) -> None:
+        petrov = await login_headers("petrov@chartguard.demo")
+        await client.get(f"/attachments/{attachment_id}/link", headers=petrov)
+
+        journal = await client.get(
+            "/audit",
+            params={"object_id": attachment_id, "outcome": "denied"},
+            headers=await auth_headers(Role.ADMIN),
+        )
+        actions = {item["action"] for item in journal.json()}
+        assert "attachment.download" in actions
 
     async def test_nurse_can_download_but_not_upload(
         self,
@@ -135,3 +171,54 @@ class TestDownloadLink:
 
         upload = await upload_as(client, await auth_headers(Role.NURSE), IVANOV_CHART)
         assert upload["status"] == 403
+
+
+class TestListAttachments:
+    """Маршрут GET /charts/{id}/attachments — раньше не покрыт ни одним тестом."""
+
+    async def test_doctor_lists_own_chart_attachments(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        await upload_as(client, await auth_headers(Role.DOCTOR), IVANOV_CHART)
+        response = await client.get(
+            f"/charts/{IVANOV_CHART}/attachments", headers=await auth_headers(Role.DOCTOR)
+        )
+        assert response.status_code == 200
+        assert isinstance(response.json(), list)
+
+    async def test_doctor_cannot_list_other_doctors_chart_attachments(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        response = await client.get(
+            f"/charts/{PETROV_CHART}/attachments", headers=await auth_headers(Role.DOCTOR)
+        )
+        assert response.status_code == 403
+        assert response.json()["reason"] == "пациент закреплён за другим врачом"
+
+
+class TestSizeLimit:
+    async def test_oversized_upload_is_rejected(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+        monkeypatch,
+    ) -> None:
+        """Файл больше лимита получает 413, а не проходит молча.
+
+        Лимит временно уменьшается, чтобы не гонять мегабайты через тест.
+        """
+        import app.services.attachments as attachments_module
+
+        monkeypatch.setattr(attachments_module, "MAX_FILE_SIZE", 8)
+        response = await client.post(
+            f"/charts/{IVANOV_CHART}/attachments",
+            files={
+                "file": ("big.txt", b"this payload is definitely longer than 8 bytes", "text/plain")
+            },
+            headers=await auth_headers(Role.DOCTOR),
+        )
+        assert response.status_code == 413

@@ -45,9 +45,7 @@ class TestLoginBehaviour:
         unknown = await client.post(
             "/auth/login", json={"email": "nobody@nowhere.demo", "password": "x"}
         )
-        wrong = await client.post(
-            "/auth/login", json={"email": DOCTOR_EMAIL, "password": "wrong"}
-        )
+        wrong = await client.post("/auth/login", json={"email": DOCTOR_EMAIL, "password": "wrong"})
         assert unknown.status_code == wrong.status_code == 401
         assert unknown.json() == wrong.json()
 
@@ -71,9 +69,7 @@ class TestTimingDefence:
 
         monkeypatch.setattr(auth_module, "verify_password", spy)
 
-        await client.post(
-            "/auth/login", json={"email": "nobody@nowhere.demo", "password": "x"}
-        )
+        await client.post("/auth/login", json={"email": "nobody@nowhere.demo", "password": "x"})
         assert calls, "verify_password не вызван для несуществующего адреса"
         assert calls[0] == DUMMY_HASH, "для несуществующего адреса не использован фиктивный хеш"
 

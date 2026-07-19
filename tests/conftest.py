@@ -64,3 +64,16 @@ async def auth_headers(token_for):  # type: ignore[no-untyped-def]
         return {"Authorization": f"Bearer {await token_for(role)}"}
 
     return _headers
+
+
+@pytest.fixture
+async def login_headers(client: AsyncClient):  # type: ignore[no-untyped-def]
+    """Заголовки входа по конкретному адресу — для второго врача (Петрова),
+    которого нет среди учёток demo-login."""
+
+    async def _headers(email: str, password: str = "demo") -> dict[str, str]:
+        response = await client.post("/auth/login", json={"email": email, "password": password})
+        assert response.status_code == 200, response.text
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return _headers

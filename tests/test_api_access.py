@@ -84,6 +84,22 @@ class TestObjectScope:
         assert own.status_code == 200
         assert other.status_code == 403
 
+    async def test_doctor_cannot_read_other_doctors_charts(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        """Объектное ограничение распространяется и на записи в карте.
+
+        Регрессия: чтение карт не было покрыто негативным тестом —
+        можно было убрать проверку scope из list_charts, и никто бы не заметил.
+        """
+        response = await client.get(
+            f"/patients/{PETROV_PATIENT}/charts", headers=await auth_headers(Role.DOCTOR)
+        )
+        assert response.status_code == 403
+        assert response.json()["reason"] == "пациент закреплён за другим врачом"
+
 
 class TestOperationScope:
     """Ограничение по операции — медсестра не меняет данные."""
@@ -176,8 +192,12 @@ class TestFieldScope:
             f"/patients/{IVANOV_PATIENT}", headers=await auth_headers(Role.DOCTOR)
         )
         real_phone = doctor.json()["phone"]
+        real_policy = doctor.json()["insurance_policy"]
 
         nurse = await client.get(
             f"/patients/{IVANOV_PATIENT}", headers=await auth_headers(Role.NURSE)
         )
+        # Оба скрытых поля отсутствуют в сыром теле — не только телефон,
+        # но и номер полиса, который держался на одном тесте.
         assert real_phone not in nurse.text
+        assert real_policy not in nurse.text
