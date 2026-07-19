@@ -1,0 +1,41 @@
+name: chartguard
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: chartguard
+      POSTGRES_PASSWORD: chartguard
+      POSTGRES_DB: chartguard
+    ports:
+      # 5435: 5433 занят email-brain, 5434 — health-dashboard
+      - "5435:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chartguard"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9101"
+    environment:
+      MINIO_ROOT_USER: chartguard
+      MINIO_ROOT_PASSWORD: chartguard-secret
+    ports:
+      # 9100/9101: дефолтные 9000/9001 часто заняты
+      - "9100:9000"
+      - "9101:9101"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+  miniodata:
