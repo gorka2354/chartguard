@@ -39,3 +39,8 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# Один event loop на весь прогон: движок SQLAlchemy живёт в модуле, и его пул
+# соединений привязывается к тому циклу, в котором был открыт. С циклом на
+# каждый тест соединения из пула оказываются чужими и рвутся.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"

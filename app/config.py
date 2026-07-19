@@ -10,7 +10,8 @@ class Settings(BaseSettings):
 
     # Демонстрационный стенд: значение по умолчанию фиктивное и лежит в репозитории.
     # В реальном проекте ключ приходит только из секрет-хранилища.
-    jwt_secret: str = "demo-only-not-a-real-secret"
+    # Длина не короче 32 байт — требование HS256 (RFC 7518, раздел 3.2).
+    jwt_secret: str = "demo-only-not-a-real-secret-0000"
     jwt_ttl_minutes: int = 60
 
     s3_endpoint: str = "http://localhost:9100"

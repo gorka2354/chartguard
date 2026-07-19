@@ -20,8 +20,17 @@ docker compose up -d          # PostgreSQL :5435, MinIO :9100 (консоль :9
 uv sync
 uv run alembic upgrade head
 uv run python -m scripts.seed
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --port 8010 --reload
 ```
+
+Фронтенд отдельным процессом:
+
+```bash
+cd frontend && bun install && bun run dev    # http://localhost:5173
+```
+
+Порт API — 8010, а не привычные 8000: тот часто занят другими
+локальными сервисами. Меняется через `frontend/.env`.
 
 ## Учётные записи
 
@@ -35,12 +44,24 @@ uv run uvicorn app.main:app --reload
 | Медсестра | `nurse@chartguard.demo` | ограничение по операции и по полю |
 | Пациент | `patient@chartguard.demo` | доступ только к собственной карте |
 
+## Что показывает стенд
+
+| Ограничение | Роль | Как проверить |
+|---|---|---|
+| по объекту | врач | видит только своих пациентов; на чужого — 403 с причиной |
+| по операции | медсестра | читает всё, но «Добавить запись» отвечает отказом |
+| по полю | медсестра | телефон и полис приходят как `•••` уже с сервера |
+
+Идентификаторы пациентов детерминированы, поэтому прямую ссылку на чужую
+карту можно показать одну и ту же после любого сброса данных.
+
 ## Разработка
 
 ```bash
-uv run ruff check app scripts
+uv run ruff check app scripts tests
 uv run mypy app
 uv run pytest
+cd frontend && bun run typecheck
 ```
 
 ## Архитектура
