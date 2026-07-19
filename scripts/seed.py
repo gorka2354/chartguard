@@ -13,21 +13,57 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from faker import Faker
 from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.domain.enums import Role
 from app.infra.db.models import AttachmentRow, ChartRow, PatientRow, UserRow
 from app.infra.db.session import admin_session_factory
 from app.infra.security import hash_password
+from app.infra.storage import FileStorage
 
 DEMO_PASSWORD = "demo"
 PATIENTS_PER_DOCTOR = 4
 CHARTS_PER_PATIENT = 3
 
+# Синтетическое демо-вложение к первой записи первого пациента.
+DEMO_ATTACHMENT_FILENAME = "rezultaty-analizov.txt"
+DEMO_ATTACHMENT_BODY = (
+    "Синтетический файл-заглушка. Общий анализ крови в пределах нормы.\n"
+    "Данные сгенерированы скриптом, любые совпадения случайны.\n"
+).encode()
+
 
 def stable_id(name: str) -> UUID:
     """Детерминированный UUID: один и тот же вход даёт один и тот же id."""
     return uuid5(NAMESPACE_URL, f"chartguard/{name}")
+
+
+async def _seed_demo_attachment(session: AsyncSession, uploaded_by: UUID) -> None:
+    """Кладёт одно вложение к записи chart-1-0 и заливает его в хранилище.
+
+    Ключ объекта детерминирован (без случайного uuid, в отличие от боевой
+    загрузки), поэтому повторный сид перезаписывает тот же объект, а не
+    оставляет сироту в бакете.
+    """
+    chart_id = stable_id("chart-1-0")
+    storage_key = f"charts/{chart_id}/demo/{DEMO_ATTACHMENT_FILENAME}"
+
+    storage = FileStorage()
+    storage.ensure_bucket()
+    await storage.put(storage_key, DEMO_ATTACHMENT_BODY, "text/plain")
+
+    session.add(
+        AttachmentRow(
+            id=stable_id("attachment-demo-1"),
+            chart_id=chart_id,
+            uploaded_by=uploaded_by,
+            filename=DEMO_ATTACHMENT_FILENAME,
+            content_type="text/plain",
+            size_bytes=len(DEMO_ATTACHMENT_BODY),
+            storage_key=storage_key,
+        )
+    )
 
 
 # Учётные записи стенда. Пароль у всех одинаковый — это демо.
@@ -130,6 +166,12 @@ async def seed() -> None:
                             created_at=datetime.now(UTC) - timedelta(days=chart_number * 14),
                         )
                     )
+        await session.flush()
+
+        # Фаза 4: одно демонстрационное вложение к первой записи, чтобы файловый
+        # сценарий работал сразу, без ручной загрузки. Ключ детерминирован —
+        # пересид перезаписывает тот же объект, а не плодит сирот в хранилище.
+        await _seed_demo_attachment(session, uploaded_by=doctors[0])
 
         await session.commit()
 

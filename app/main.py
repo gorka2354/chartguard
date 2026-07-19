@@ -11,6 +11,7 @@ from app.api.deps import get_storage
 from app.api.routes import attachments, audit, auth, demo, patients
 from app.infra.request_context import set_client_ip
 from app.services.exceptions import AccessDenied, NotFound
+from app.version import get_version
 
 
 @asynccontextmanager
@@ -27,7 +28,7 @@ app = FastAPI(
         "Демонстрационный стенд контроля доступа. "
         "Все данные синтетические, любые совпадения случайны."
     ),
-    version="0.3.0",
+    version=get_version(),
     lifespan=lifespan,
 )
 

@@ -1,6 +1,6 @@
 [project]
 name = "chartguard"
-version = "0.1.0"
+version = "0.4.0"
 description = "Demo stand: role-based access, file permissions and an append-only audit trail"
 requires-python = ">=3.12,<3.13"
 dependencies = [
