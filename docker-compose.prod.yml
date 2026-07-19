@@ -46,6 +46,10 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://chartguard_app:${APP_DB_PASSWORD:?задайте APP_DB_PASSWORD}@postgres:5432/chartguard
       ADMIN_DATABASE_URL: postgresql+asyncpg://chartguard:${POSTGRES_PASSWORD}@postgres:5432/chartguard
+      # Миграция задаёт этим паролем роль приложения. Без переменной роль
+      # создалась бы со значением по умолчанию, и подключение по DATABASE_URL
+      # выше не прошло бы.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?задайте JWT_SECRET в .env}
       S3_ENDPOINT: http://minio:9000
       # Хост, который попадёт в подписанную ссылку. Должен быть тем, по которому

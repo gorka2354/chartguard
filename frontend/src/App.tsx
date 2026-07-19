@@ -234,7 +234,9 @@ export function App() {
         </section>
       </div>
 
-      <AuditPanel refreshKey={auditKey} />
+      {/* Журнал запрашивается только после входа: иначе первый рендер
+          уходил бы в 401 и мусорил в консоли. */}
+      {user && <AuditPanel refreshKey={auditKey} />}
     </div>
   )
 }
