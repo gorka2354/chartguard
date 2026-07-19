@@ -1,5 +1,7 @@
 # ChartGuard
 
+![CI](https://github.com/gorka2354/chartguard/actions/workflows/ci.yml/badge.svg)
+
 Демонстрационный стенд контроля доступа: роли, права на объекты и поля,
 файлы через проверку прав, неизменяемый журнал действий.
 
