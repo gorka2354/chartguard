@@ -1,5 +1,7 @@
 from functools import lru_cache
+from typing import Annotated
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,10 +19,11 @@ class Settings(BaseSettings):
     # используется только административными скриптами, не приложением.
     admin_database_url: str = "postgresql+asyncpg://chartguard:chartguard@localhost:5435/chartguard"
 
-    # Демонстрационный стенд: значение по умолчанию фиктивное и лежит в репозитории.
-    # В реальном проекте ключ приходит только из секрет-хранилища.
-    # Длина не короче 32 байт — требование HS256 (RFC 7518, раздел 3.2).
-    jwt_secret: str = "demo-only-not-a-real-secret-0000"
+    # Обязательный, без рабочего значения по умолчанию: приложение не должно
+    # молча подниматься со слабым встроенным ключом. Локально задаётся в .env
+    # (см. .env.example), в проде — только из окружения/секрет-хранилища.
+    # Минимум 32 байта — требование HS256 (RFC 7518, раздел 3.2).
+    jwt_secret: Annotated[str, Field(min_length=32)]
     jwt_ttl_minutes: int = 60
 
     # Адрес, по которому приложение ходит в хранилище (внутри сети Docker).

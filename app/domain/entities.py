@@ -18,10 +18,6 @@ class User:
     email: str
     role: Role
 
-    @property
-    def is_staff(self) -> bool:
-        return self.role in (Role.ADMIN, Role.DOCTOR, Role.NURSE)
-
 
 @dataclass(frozen=True, slots=True)
 class Patient:

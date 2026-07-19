@@ -10,6 +10,8 @@ boto3 синхронный. Подписание ссылки — чистая �
 """
 
 import asyncio
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -66,10 +68,22 @@ class FileStorage:
             self._client.create_bucket(Bucket=self._bucket)
 
     @staticmethod
+    def safe_filename(filename: str) -> str:
+        """Очищает имя файла до безопасного: только базовое имя, без путей
+        и служебных символов. Иначе `../../etc/passwd` дошёл бы до ключа
+        объекта, хранилище отклонило бы такой ключ, и запрос падал бы 500-й
+        ошибкой на вводе, которым управляет клиент."""
+        name = Path(filename.replace("\\", "/")).name
+        name = re.sub(r"[^\w.\- ]", "_", name).strip()
+        if name in ("", ".", ".."):
+            return "file"
+        return name
+
+    @staticmethod
     def build_key(chart_id: UUID, filename: str) -> str:
         """Ключ объекта неугадываем: даже зная имя файла и карту,
-        адрес в хранилище подобрать нельзя."""
-        return f"charts/{chart_id}/{uuid4()}/{filename}"
+        адрес в хранилище подобрать нельзя. Имя предварительно очищается."""
+        return f"charts/{chart_id}/{uuid4()}/{FileStorage.safe_filename(filename)}"
 
     async def put(self, key: str, data: bytes, content_type: str) -> None:
         await asyncio.to_thread(

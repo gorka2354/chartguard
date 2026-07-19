@@ -50,10 +50,6 @@ class PatientRepository:
         )
         return [to_domain(row) for row in rows]
 
-    async def get_by_user(self, user_id: UUID) -> Patient | None:
-        row = await self._session.scalar(select(PatientRow).where(PatientRow.user_id == user_id))
-        return to_domain(row) if row else None
-
     async def list_charts(self, patient_id: UUID) -> list[Chart]:
         rows = await self._session.scalars(
             select(ChartRow)

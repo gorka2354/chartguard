@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   AccessDenied,
@@ -44,11 +44,17 @@ export function App() {
   const [auditKey, setAuditKey] = useState(0)
   const refreshAudit = () => setAuditKey((value) => value + 1)
 
+  // Монотонный номер запроса. Быстрое переключение ролей порождает несколько
+  // параллельных загрузок; в state попадает только результат самой последней,
+  // иначе на экране оказались бы данные одной роли под шапкой другой.
+  const requestSeq = useRef(0)
+
   useEffect(() => {
     void switchRole('doctor')
   }, [])
 
   async function switchRole(role: Role) {
+    const seq = ++requestSeq.current
     setSelected(null)
     setCharts([])
     setOpenChart(null)
@@ -56,10 +62,15 @@ export function App() {
     setProbeError(null)
     setListError(null)
 
-    setUser(await loginAs(role))
+    const account = await loginAs(role)
+    if (seq !== requestSeq.current) return
+    setUser(account)
     try {
-      setPatients(await listPatients())
+      const list = await listPatients()
+      if (seq !== requestSeq.current) return
+      setPatients(list)
     } catch (cause) {
+      if (seq !== requestSeq.current) return
       setPatients([])
       setListError(reason(cause))
     }
@@ -67,14 +78,18 @@ export function App() {
   }
 
   async function openPatient(id: string, fromProbe = false) {
+    const seq = ++requestSeq.current
     setCardError(null)
     setProbeError(null)
     try {
       const patient = await getPatient(id)
+      const patientCharts = await listCharts(id)
+      if (seq !== requestSeq.current) return
       setSelected(patient)
-      setCharts(await listCharts(id))
+      setCharts(patientCharts)
       setOpenChart(null)
     } catch (cause) {
+      if (seq !== requestSeq.current) return
       setSelected(null)
       setCharts([])
       const message = reason(cause)

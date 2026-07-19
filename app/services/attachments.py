@@ -67,13 +67,16 @@ class AttachmentService:
         if len(data) > MAX_FILE_SIZE:
             raise ValueError(f"файл больше {MAX_FILE_SIZE // 1024 // 1024} МБ")
 
-        key = self._storage.build_key(chart_id, filename)
+        # Очищенное имя используется и в ключе, и в записи БД: клиент не должен
+        # уметь протащить путь ни в хранилище, ни в отдаваемое имя файла.
+        clean_name = self._storage.safe_filename(filename)
+        key = self._storage.build_key(chart_id, clean_name)
         await self._storage.put(key, data, content_type)
 
         return await self._attachments.add(
             chart_id=chart_id,
             uploaded_by=user.id,
-            filename=filename,
+            filename=clean_name,
             content_type=content_type,
             size_bytes=len(data),
             storage_key=key,

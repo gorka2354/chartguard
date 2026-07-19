@@ -28,9 +28,3 @@ class UserRepository:
             select(UserRow.password_hash).where(UserRow.email == email)
         )
         return password_hash
-
-    async def list_all(self) -> list[User]:
-        rows = await self._session.scalars(
-            select(UserRow).order_by(UserRow.role, UserRow.full_name)
-        )
-        return [to_domain(row) for row in rows]

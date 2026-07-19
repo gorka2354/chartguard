@@ -222,3 +222,33 @@ class TestSizeLimit:
             headers=await auth_headers(Role.DOCTOR),
         )
         assert response.status_code == 413
+
+
+class TestFilenameSanitization:
+    async def test_path_traversal_filename_does_not_500(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+    ) -> None:
+        """Путь в имени файла загружается как 201, а не падает 500-й ошибкой.
+
+        Регрессия: сырое имя попадало в ключ объекта, MinIO отклонял ключ
+        с `..`, и необработанный ClientError давал 500 на клиентском вводе.
+        """
+        response = await client.post(
+            f"/charts/{IVANOV_CHART}/attachments",
+            files={"file": ("../../../../etc/passwd", b"payload", "text/plain")},
+            headers=await auth_headers(Role.DOCTOR),
+        )
+        assert response.status_code == 201
+        # Имя очищено до базового, без пути.
+        assert response.json()["filename"] == "passwd"
+
+    def test_safe_filename_strips_path_and_specials(self) -> None:
+        from app.infra.storage import FileStorage
+
+        assert FileStorage.safe_filename("../../etc/passwd") == "passwd"
+        assert FileStorage.safe_filename("..") == "file"
+        assert FileStorage.safe_filename("a/b/c.txt") == "c.txt"
+        assert FileStorage.safe_filename("отчёт 2026.pdf") == "отчёт 2026.pdf"
+        assert FileStorage.safe_filename("") == "file"

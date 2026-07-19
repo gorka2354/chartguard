@@ -21,10 +21,22 @@ export function Attachments({ chartId }: Props) {
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    // Флаг отмены: если карту переключили до прихода ответа, устаревший
+    // список не должен перезаписать список уже открытой карты.
+    let cancelled = false
     setLink(null)
     setDirectResult(null)
     setError(null)
-    listAttachments(chartId).then(setItems).catch(handle)
+    listAttachments(chartId)
+      .then((items) => {
+        if (!cancelled) setItems(items)
+      })
+      .catch((cause) => {
+        if (!cancelled) handle(cause)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [chartId])
 
   function handle(cause: unknown) {
