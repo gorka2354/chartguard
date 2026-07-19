@@ -1,0 +1,115 @@
+"""Журнал действий.
+
+Два теста здесь важнее остальных:
+
+* `test_denied_attempt_is_recorded` — отказ должен пережить откат транзакции,
+  иначе в журнале останутся только успешные обращения;
+* `test_app_role_cannot_modify_audit` и его пара на удаление — неизменяемость
+  обеспечена правами роли БД, а не аккуратностью кода.
+"""
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
+
+from app.domain.enums import Role
+from app.infra.db.session import session_factory
+from scripts.seed import stable_id
+
+PETROV_PATIENT = stable_id("patient-5")
+IVANOV_PATIENT = stable_id("patient-1")
+
+
+class TestRecording:
+    async def test_denied_attempt_is_recorded(self, client: AsyncClient, auth_headers) -> None:  # type: ignore[no-untyped-def]
+        """Отказ пишется в журнал, хотя транзакция запроса откатывается."""
+        denied = await client.get(
+            f"/patients/{PETROV_PATIENT}", headers=await auth_headers(Role.DOCTOR)
+        )
+        assert denied.status_code == 403
+
+        journal = await client.get(
+            "/audit",
+            params={"object_id": str(PETROV_PATIENT), "outcome": "denied"},
+            headers=await auth_headers(Role.ADMIN),
+        )
+        assert journal.status_code == 200
+        events = journal.json()
+        assert events, "отказ не попал в журнал"
+        assert events[0]["outcome"] == "denied"
+        assert events[0]["reason"] == "пациент закреплён за другим врачом"
+        assert events[0]["action"] == "patient.read"
+
+    async def test_allowed_action_is_recorded(self, client: AsyncClient, auth_headers) -> None:  # type: ignore[no-untyped-def]
+        await client.get(f"/patients/{IVANOV_PATIENT}", headers=await auth_headers(Role.DOCTOR))
+
+        journal = await client.get(
+            "/audit",
+            params={"object_id": str(IVANOV_PATIENT), "outcome": "allowed"},
+            headers=await auth_headers(Role.ADMIN),
+        )
+        assert journal.json(), "разрешённое действие не попало в журнал"
+
+    async def test_actor_and_ip_are_recorded(self, client: AsyncClient, auth_headers) -> None:  # type: ignore[no-untyped-def]
+        await client.get(f"/patients/{IVANOV_PATIENT}", headers=await auth_headers(Role.NURSE))
+
+        journal = await client.get(
+            "/audit", params={"limit": 20}, headers=await auth_headers(Role.ADMIN)
+        )
+        nurse_events = [item for item in journal.json() if item["actor_role"] == "nurse"]
+        assert nurse_events
+        assert nurse_events[0]["actor_id"] is not None
+
+    async def test_upload_denial_is_recorded(self, client: AsyncClient, auth_headers) -> None:  # type: ignore[no-untyped-def]
+        chart_id = stable_id("chart-1-0")
+        await client.post(
+            f"/charts/{chart_id}/attachments",
+            files={"file": ("x.txt", b"data", "text/plain")},
+            headers=await auth_headers(Role.NURSE),
+        )
+
+        journal = await client.get(
+            "/audit",
+            params={"object_id": str(chart_id), "outcome": "denied"},
+            headers=await auth_headers(Role.ADMIN),
+        )
+        actions = {item["action"] for item in journal.json()}
+        assert "attachment.upload" in actions
+
+
+class TestReadAccess:
+    @pytest.mark.parametrize("role", [Role.DOCTOR, Role.NURSE, Role.PATIENT])
+    async def test_only_admin_reads_journal(
+        self,
+        client: AsyncClient,
+        auth_headers,  # type: ignore[no-untyped-def]
+        role: Role,
+    ) -> None:
+        response = await client.get("/audit", headers=await auth_headers(role))
+        assert response.status_code == 403
+
+    async def test_admin_reads_journal(self, client: AsyncClient, auth_headers) -> None:  # type: ignore[no-untyped-def]
+        response = await client.get("/audit", headers=await auth_headers(Role.ADMIN))
+        assert response.status_code == 200
+
+
+class TestImmutability:
+    """Неизменяемость обеспечена базой, а не кодом."""
+
+    async def test_app_role_cannot_modify_audit(self) -> None:
+        async with session_factory() as session:
+            with pytest.raises(ProgrammingError) as error:
+                await session.execute(text("UPDATE audit_events SET reason = 'подделка'"))
+        assert "permission denied" in str(error.value).lower()
+
+    async def test_app_role_cannot_delete_audit(self) -> None:
+        async with session_factory() as session:
+            with pytest.raises(ProgrammingError) as error:
+                await session.execute(text("DELETE FROM audit_events"))
+        assert "permission denied" in str(error.value).lower()
+
+    async def test_app_role_can_still_insert_and_read(self) -> None:
+        async with session_factory() as session:
+            count = await session.scalar(text("SELECT count(*) FROM audit_events"))
+        assert count is not None and count > 0

@@ -11,8 +11,9 @@ from datetime import date
 from uuid import UUID
 
 from app.domain.entities import Chart, Patient, User
-from app.domain.enums import Action, Role
+from app.domain.enums import Action, Outcome, Role
 from app.repositories.patients import PatientRepository
+from app.services.audit import AuditLogger, object_type_for
 from app.services.exceptions import AccessDenied, NotFound
 from app.services.policies import MASK, decide, masked_fields_for
 
@@ -43,13 +44,12 @@ def _to_view(patient: Patient, user: User) -> PatientView:
 
 
 class PatientService:
-    def __init__(self, repository: PatientRepository) -> None:
+    def __init__(self, repository: PatientRepository, audit: AuditLogger) -> None:
         self._repository = repository
+        self._audit = audit
 
     async def list_patients(self, user: User) -> list[PatientView]:
-        decision = decide(user, Action.PATIENT_LIST)
-        if not decision.allowed:
-            raise AccessDenied(decision.reason or "доступ запрещён")
+        await self._require(user, Action.PATIENT_LIST, patient=None)
 
         # Врач получает выборку по своей зоне ответственности на уровне запроса,
         # а не фильтрацией уже загруженного списка.
@@ -62,17 +62,17 @@ class PatientService:
 
     async def get_patient(self, user: User, patient_id: UUID) -> PatientView:
         patient = await self._require_patient(patient_id)
-        self._require_access(user, Action.PATIENT_READ, patient)
+        await self._require(user, Action.PATIENT_READ, patient)
         return _to_view(patient, user)
 
     async def list_charts(self, user: User, patient_id: UUID) -> list[Chart]:
         patient = await self._require_patient(patient_id)
-        self._require_access(user, Action.CHART_READ, patient)
+        await self._require(user, Action.CHART_READ, patient)
         return await self._repository.list_charts(patient_id)
 
     async def create_chart(self, user: User, patient_id: UUID, title: str, body: str) -> Chart:
         patient = await self._require_patient(patient_id)
-        self._require_access(user, Action.CHART_CREATE, patient)
+        await self._require(user, Action.CHART_CREATE, patient)
         return await self._repository.add_chart(
             patient_id=patient_id, author_id=user.id, title=title, body=body
         )
@@ -83,8 +83,20 @@ class PatientService:
             raise NotFound("пациент")
         return patient
 
-    @staticmethod
-    def _require_access(user: User, action: Action, patient: Patient) -> None:
+    async def _require(self, user: User, action: Action, patient: Patient | None) -> None:
+        """Проверка права и запись результата в журнал — одним движением.
+
+        И разрешение, и отказ попадают в журнал: журнал, в котором видны
+        только успешные обращения, бесполезен ровно тогда, когда нужен.
+        """
         decision = decide(user, action, patient)
+        await self._audit.record(
+            actor=user,
+            action=action,
+            object_type=object_type_for(action),
+            object_id=patient.id if patient else None,
+            outcome=Outcome.ALLOWED if decision.allowed else Outcome.DENIED,
+            reason=decision.reason,
+        )
         if not decision.allowed:
             raise AccessDenied(decision.reason or "доступ запрещён")

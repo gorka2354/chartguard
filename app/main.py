@@ -6,7 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.deps import get_storage
-from app.api.routes import attachments, auth, patients
+from app.api.routes import attachments, audit, auth, patients
+from app.infra.request_context import set_client_ip
 from app.services.exceptions import AccessDenied, NotFound
 
 
@@ -59,9 +60,17 @@ async def handle_not_found(_: Request, exc: NotFound) -> JSONResponse:
     )
 
 
+@app.middleware("http")
+async def remember_client_ip(request: Request, call_next):  # type: ignore[no-untyped-def]
+    """Кладёт адрес клиента в контекст, чтобы журнал мог его записать."""
+    set_client_ip(request.client.host if request.client else None)
+    return await call_next(request)
+
+
 app.include_router(auth.router)
 app.include_router(patients.router)
 app.include_router(attachments.router)
+app.include_router(audit.router)
 
 
 @app.get("/health", tags=["service"])

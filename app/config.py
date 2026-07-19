@@ -6,7 +6,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql+asyncpg://chartguard:chartguard@localhost:5435/chartguard"
+    # Приложение работает под ограниченной ролью: на журнале аудита у неё
+    # есть только SELECT и INSERT. Изменить или удалить запись журнала
+    # нельзя даже из кода — это запрещено на уровне БД.
+    database_url: str = (
+        "postgresql+asyncpg://chartguard_app:chartguard_app@localhost:5435/chartguard"
+    )
+
+    # Владелец схемы: миграции и сид демо-данных. Права шире, поэтому
+    # используется только административными скриптами, не приложением.
+    admin_database_url: str = "postgresql+asyncpg://chartguard:chartguard@localhost:5435/chartguard"
 
     # Демонстрационный стенд: значение по умолчанию фиктивное и лежит в репозитории.
     # В реальном проекте ключ приходит только из секрет-хранилища.

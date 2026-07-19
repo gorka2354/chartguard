@@ -8,9 +8,11 @@ from app.domain.entities import User
 from app.infra.db.session import get_session
 from app.infra.storage import FileStorage
 from app.repositories.attachments import AttachmentRepository
+from app.repositories.audit import AuditRepository
 from app.repositories.patients import PatientRepository
 from app.repositories.users import UserRepository
 from app.services.attachments import AttachmentService
+from app.services.audit import AuditLogger, AuditService
 from app.services.auth import read_token
 from app.services.patients import PatientService
 
@@ -52,7 +54,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def get_patient_service(session: SessionDep) -> PatientService:
-    return PatientService(PatientRepository(session))
+    return PatientService(PatientRepository(session), AuditLogger())
 
 
 PatientServiceDep = Annotated[PatientService, Depends(get_patient_service)]
@@ -60,8 +62,15 @@ PatientServiceDep = Annotated[PatientService, Depends(get_patient_service)]
 
 def get_attachment_service(session: SessionDep) -> AttachmentService:
     return AttachmentService(
-        AttachmentRepository(session), PatientRepository(session), get_storage()
+        AttachmentRepository(session), PatientRepository(session), get_storage(), AuditLogger()
     )
 
 
 AttachmentServiceDep = Annotated[AttachmentService, Depends(get_attachment_service)]
+
+
+def get_audit_service(session: SessionDep) -> AuditService:
+    return AuditService(AuditRepository(session))
+
+
+AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]

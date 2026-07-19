@@ -12,8 +12,9 @@ from app.infra.db.models import Base
 config = context.config
 
 # URL берётся из настроек приложения, а не из alembic.ini:
-# одна точка правды на все окружения.
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# одна точка правды на все окружения. Миграции идут под владельцем схемы —
+# у роли приложения нет прав на DDL и на выдачу грантов.
+config.set_main_option("sqlalchemy.url", get_settings().admin_database_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

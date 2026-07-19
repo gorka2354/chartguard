@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.domain.enums import Role
+from app.domain.enums import Action, ObjectType, Outcome, Role
 
 
 class LoginRequest(BaseModel):
@@ -73,6 +73,19 @@ class DownloadLinkResponse(BaseModel):
         description="Прямой адрес объекта в хранилище. Должен отвечать отказом — "
         "показывается на стенде, чтобы это можно было проверить."
     )
+
+
+class AuditEventResponse(BaseModel):
+    id: UUID
+    at: datetime
+    actor_id: UUID | None
+    actor_role: Role | None
+    action: Action
+    object_type: ObjectType
+    object_id: UUID | None
+    outcome: Outcome
+    reason: str | None
+    client_ip: str | None
 
 
 class AccessDeniedResponse(BaseModel):

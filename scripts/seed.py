@@ -17,7 +17,7 @@ from sqlalchemy import delete
 from app.config import get_settings
 from app.domain.enums import Role
 from app.infra.db.models import AttachmentRow, AuditEventRow, ChartRow, PatientRow, UserRow
-from app.infra.db.session import session_factory
+from app.infra.db.session import admin_session_factory
 from app.infra.security import hash_password
 
 DEMO_PASSWORD = "demo"
@@ -52,7 +52,10 @@ async def seed() -> None:
     fake = Faker("ru_RU")
     Faker.seed(settings.demo_seed)
 
-    async with session_factory() as session:
+    # Сид идёт под владельцем схемы: у роли приложения нет права удалять
+    # записи журнала, и это правильно — сброс демо-данных административная
+    # операция, а не действие приложения.
+    async with admin_session_factory() as session:
         # Порядок удаления обратен порядку зависимостей.
         for table in (AttachmentRow, ChartRow, AuditEventRow, PatientRow, UserRow):
             await session.execute(delete(table))
