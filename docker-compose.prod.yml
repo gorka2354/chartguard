@@ -70,6 +70,27 @@ services:
         condition: service_healthy
     restart: unless-stopped
     entrypoint: ["/srv/deploy/entrypoint.sh"]
+    healthcheck:
+      # Проверка на Python, а не curl: рантайм-образ python:slim без curl.
+      # Чистый liveness, без обращения к БД — иначе кратковременный лаг базы
+      # давал бы ложный unhealthy. start_period покрывает миграции и сид на
+      # первом старте, чтобы они не засчитывались как проваленные проверки.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status==200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    logging:
+      # Дефолтный json-file пишет без лимита; на машине 24/7 лог способен
+      # забить диск, что уронит и БД, и приложение. Ротация закрывает это.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   pgdata:
