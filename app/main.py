@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.deps import get_storage
-from app.api.routes import attachments, audit, auth, patients
+from app.api.routes import attachments, audit, auth, demo, patients
 from app.infra.request_context import set_client_ip
 from app.services.exceptions import AccessDenied, NotFound
 
@@ -71,6 +71,7 @@ app.include_router(auth.router)
 app.include_router(patients.router)
 app.include_router(attachments.router)
 app.include_router(audit.router)
+app.include_router(demo.router)
 
 
 @app.get("/health", tags=["service"])

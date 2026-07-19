@@ -7,27 +7,42 @@ import {
   listCharts,
   listPatients,
   loginAs,
+  resetDemo,
   type Chart,
   type Patient,
   type Role,
   type User,
 } from './api'
+import { Attachments } from './components/Attachments'
+import { AuditPanel } from './components/AuditPanel'
 
 const ROLES: { role: Role; label: string; hint: string }[] = [
-  { role: 'admin', label: 'Администратор', hint: 'полный доступ' },
+  { role: 'admin', label: 'Администратор', hint: 'полный доступ, видит журнал' },
   { role: 'doctor', label: 'Врач Иванов', hint: 'только свои пациенты' },
   { role: 'nurse', label: 'Медсестра', hint: 'чтение, часть полей скрыта' },
   { role: 'patient', label: 'Пациент', hint: 'только своя карта' },
 ]
 
+function reason(cause: unknown): string {
+  return cause instanceof AccessDenied ? cause.reason : String(cause)
+}
+
 export function App() {
   const [user, setUser] = useState<User | null>(null)
   const [patients, setPatients] = useState<Patient[]>([])
   const [listError, setListError] = useState<string | null>(null)
+
   const [selected, setSelected] = useState<Patient | null>(null)
   const [charts, setCharts] = useState<Chart[]>([])
+  const [openChart, setOpenChart] = useState<string | null>(null)
+  // Ошибка действия показывается рядом с самим действием, а не в общем блоке.
+  const [cardError, setCardError] = useState<string | null>(null)
+
   const [probeId, setProbeId] = useState('')
-  const [probeResult, setProbeResult] = useState<string | null>(null)
+  const [probeError, setProbeError] = useState<string | null>(null)
+
+  const [auditKey, setAuditKey] = useState(0)
+  const refreshAudit = () => setAuditKey((value) => value + 1)
 
   useEffect(() => {
     void switchRole('doctor')
@@ -36,46 +51,58 @@ export function App() {
   async function switchRole(role: Role) {
     setSelected(null)
     setCharts([])
-    setProbeResult(null)
+    setOpenChart(null)
+    setCardError(null)
+    setProbeError(null)
     setListError(null)
 
-    const account = await loginAs(role)
-    setUser(account)
-
+    setUser(await loginAs(role))
     try {
       setPatients(await listPatients())
-    } catch (error) {
+    } catch (cause) {
       setPatients([])
-      setListError(error instanceof AccessDenied ? error.reason : String(error))
+      setListError(reason(cause))
     }
+    refreshAudit()
   }
 
-  async function openPatient(id: string) {
-    setProbeResult(null)
+  async function openPatient(id: string, fromProbe = false) {
+    setCardError(null)
+    setProbeError(null)
     try {
       const patient = await getPatient(id)
       setSelected(patient)
       setCharts(await listCharts(id))
-    } catch (error) {
+      setOpenChart(null)
+    } catch (cause) {
       setSelected(null)
       setCharts([])
-      setProbeResult(
-        error instanceof AccessDenied
-          ? `Отказано: ${error.reason}`
-          : `Ошибка: ${String(error)}`,
-      )
+      const message = reason(cause)
+      if (fromProbe) setProbeError(message)
+      else setCardError(message)
     }
+    refreshAudit()
   }
 
   async function addChart() {
     if (!selected) return
+    setCardError(null)
     try {
       await createChart(selected.id, 'Контрольный осмотр', 'Состояние без изменений.')
       setCharts(await listCharts(selected.id))
-    } catch (error) {
-      setProbeResult(
-        error instanceof AccessDenied ? `Отказано: ${error.reason}` : String(error),
-      )
+    } catch (cause) {
+      setCardError(reason(cause))
+    }
+    refreshAudit()
+  }
+
+  async function reset() {
+    setCardError(null)
+    try {
+      await resetDemo()
+      await switchRole(user?.role ?? 'doctor')
+    } catch (cause) {
+      setCardError(reason(cause))
     }
   }
 
@@ -88,8 +115,8 @@ export function App() {
       <header>
         <h1>ChartGuard</h1>
         <p className="lead">
-          Роли, права на объекты и поля, журнал действий. Переключите роль и посмотрите,
-          что изменится.
+          Роли, права на объекты и поля, файлы через проверку прав, неизменяемый журнал.
+          Переключите роль и посмотрите, что изменится.
         </p>
       </header>
 
@@ -109,6 +136,9 @@ export function App() {
       {user && (
         <p className="current">
           Вход выполнен: <strong>{user.full_name}</strong> ({user.role})
+          <button className="link reset" onClick={() => void reset()}>
+            сбросить данные
+          </button>
         </p>
       )}
 
@@ -116,7 +146,7 @@ export function App() {
         <h2>Прямая ссылка на карту</h2>
         <p className="muted">
           Вставьте идентификатор пациента, который не относится к текущей роли — сервер
-          ответит отказом, а не пустой страницей.
+          ответит отказом, а не пустой страницей. Попытка попадёт в журнал.
         </p>
         <div className="probe-row">
           <input
@@ -124,11 +154,14 @@ export function App() {
             onChange={(event) => setProbeId(event.target.value)}
             placeholder="идентификатор пациента"
           />
-          <button onClick={() => void openPatient(probeId.trim())} disabled={!probeId.trim()}>
+          <button
+            onClick={() => void openPatient(probeId.trim(), true)}
+            disabled={!probeId.trim()}
+          >
             Открыть
           </button>
         </div>
-        {probeResult && <p className="denied">{probeResult}</p>}
+        {probeError && <p className="denied">Отказано: {probeError}</p>}
       </section>
 
       <div className="columns">
@@ -182,17 +215,26 @@ export function App() {
               <ul className="charts">
                 {charts.map((chart) => (
                   <li key={chart.id}>
-                    <strong>{chart.title}</strong>
+                    <button
+                      className="link"
+                      onClick={() => setOpenChart(openChart === chart.id ? null : chart.id)}
+                    >
+                      {chart.title}
+                    </button>
                     <p>{chart.body}</p>
+                    {openChart === chart.id && <Attachments chartId={chart.id} />}
                   </li>
                 ))}
               </ul>
 
               <button onClick={() => void addChart()}>Добавить запись</button>
+              {cardError && <p className="denied">Отказано: {cardError}</p>}
             </>
           )}
         </section>
       </div>
+
+      <AuditPanel refreshKey={auditKey} />
     </div>
   )
 }

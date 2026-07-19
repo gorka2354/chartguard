@@ -222,3 +222,120 @@ button:disabled {
   color: var(--muted);
   font-size: 14px;
 }
+
+/* --- журнал --- */
+
+.audit {
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.filter input {
+  flex: none;
+}
+
+.audit table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.audit th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.audit td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.audit code {
+  font-size: 12px;
+}
+
+.row-denied td {
+  background: #fdf5f5;
+}
+
+.reason {
+  color: var(--danger);
+}
+
+/* --- вложения --- */
+
+.attachments {
+  margin: 12px 0 0;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.attachments h3 {
+  margin-top: 0;
+}
+
+.files {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  padding: 4px 0;
+}
+
+.files em {
+  color: var(--muted);
+  font-style: normal;
+  font-size: 12px;
+}
+
+.link-box {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.link-box code {
+  display: block;
+  margin: 6px 0 10px;
+  padding: 6px 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11px;
+  word-break: break-all;
+  color: var(--muted);
+}
+
+.link-box p {
+  margin: 0 0 8px;
+}
+
+.reset {
+  margin-left: 12px;
+  font-size: 12px;
+}
